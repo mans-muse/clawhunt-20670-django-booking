@@ -1,0 +1,42 @@
+# Django + Postgres 接口联调题：实验室设备预约系统
+
+一单交一题。`task.md` 任务说明，`workspace/` 带缺陷初始版，`solution/` 参考解
+（同布局可 diff），`verifier/verify.py` 黑盒验收（只走公开 HTTP 契约，不读实现）。
+
+## 启动
+PostgreSQL（推荐，与题面栈一致）：
+    docker compose up        # postgres:16 + solution，http://127.0.0.1:8000
+无 Docker 时本地 SQLite 兜底（同一代码，`POSTGRES_HOST` 未设即走 SQLite）：
+    pip install -r requirements.txt
+    cd solution && python manage.py migrate --run-syncdb && python manage.py runserver
+可选硬约束：表建好后执行 `postgres_exclusion.sql`（btree_gist 排除约束，
+数据库层兜底并发双订；应用层已用事务 + `select_for_update` 锁设备行）。
+
+## 验收
+    python verifier/verify.py solution    # 期望 19/19 PASS，exit 0
+    python verifier/verify.py workspace   # 期望多项 FAIL，exit 1（缺陷稳定复现）
+对 docker-compose 的 Postgres 实例验收：
+    VERIFY_BASE_URL=http://127.0.0.1:8000 python verifier/verify.py
+覆盖：功能（建设备/预约/审批/取消/筛选/审计）、回归（相接时段、取消后重订）、
+边界与权限（400/404/403/409、状态机）、并发（8 线程同槽仅一成功）、分页完整
+不重不漏、列表延迟 <2s。任一 FAIL 整体不通过并打印断言明细。
+
+## 三样本自检（已实测，原始输出见 evidence.log）
+1. solution：19/19 PASS。
+2. workspace（残缺实现）：11/19，8 项 FAIL（相接时段/权限/重订/分页/审计等）。
+3. 硬编码绕判定不可行：verifier 用运行时新建的设备/预约与并发请求断言，
+   不同正确实现只要满足 task.md 契约即 PASS。
+
+## PostgreSQL 实跑验证（2026-12-27，原始输出见 evidence_postgres.log）
+无 Docker 环境下用 pip 包 `pgserver`（用户空间捆绑 PostgreSQL 16.2）真跑：
+建 `booking` 库/用户 → `POSTGRES_HOST=<socket> python manage.py migrate --run-syncdb`
+→ 启动 solution → `VERIFY_BASE_URL=http://127.0.0.1:18766 python verifier/verify.py`
+结果 **19/19 PASS，exit 0**（含 8 线程并发同槽仅一成功，真实 PostgreSQL 行锁）。
+环境：Python 3.12.3、Django 5.1.15、psycopg 3.3.11、PostgreSQL 16.2。
+注：`postgres_exclusion.sql` 的 btree_gist 扩展在 pgserver 精简发行中不可用，
+该可选约束本次未应用（失败原文在 evidence_postgres.log）；docker compose 的
+postgres:16 官方镜像含 contrib，可正常执行。应用层事务+行锁已独立通过并发验收。
+
+## 环境
+Python 3.12、Django 5.1（requirements 锁定 >=5.0,<5.2）、PostgreSQL 16
+（compose）/ SQLite（本地兜底）。无私有账号、无付费服务、固定合成数据。

@@ -1,0 +1,47 @@
+$ python verifier/verify.py solution
+PASS create equipment 201
+PASS duplicate equipment code 409
+PASS create reservation pending
+PASS overlapping reservation 409 RESERVATION_CONFLICT
+PASS adjacent half-open slot allowed
+PASS non-admin approve 403
+PASS admin approve
+PASS double approve 409 INVALID_STATE
+PASS non-owner cancel 403
+PASS owner cancel
+PASS cancelled slot rebookable
+PASS end<=start 400
+PASS unknown equipment 404
+PASS concurrent same-slot: exactly one wins
+PASS pagination complete+disjoint
+PASS filter by status
+PASS audit log records lifecycle
+PASS audit admin-only 403
+PASS list latency < 2s
+
+19/19 passed
+exit:0
+
+$ python verifier/verify.py workspace
+PASS create equipment 201
+PASS duplicate equipment code 409
+PASS create reservation pending
+PASS overlapping reservation 409 RESERVATION_CONFLICT
+FAIL adjacent half-open slot allowed  [409 {'error': {'code': 'RESERVATION_CONFLICT', 'message': 'time slot overlaps an active reservation'}}]
+FAIL non-admin approve 403  [200]
+FAIL admin approve  [409 {'error': {'code': 'INVALID_STATE', 'message': 'cannot approve a approved reservation'}}]
+PASS double approve 409 INVALID_STATE
+FAIL non-owner cancel 403  [404]
+FAIL owner cancel  [404 {}]
+FAIL cancelled slot rebookable  [409 {'error': {'code': 'RESERVATION_CONFLICT', 'message': 'time slot overlaps an active reservation'}}]
+PASS end<=start 400
+PASS unknown equipment 404
+PASS concurrent same-slot: exactly one wins
+FAIL pagination complete+disjoint  [seen=[] total=1]
+PASS filter by status
+FAIL audit log records lifecycle  [200 ['created', 'approve', 'created']]
+PASS audit admin-only 403
+PASS list latency < 2s
+
+11/19 passed; FAILED: ['adjacent half-open slot allowed', 'non-admin approve 403', 'admin approve', 'non-owner cancel 403', 'owner cancel', 'cancelled slot rebookable', 'pagination complete+disjoint', 'audit log records lifecycle']
+exit:1

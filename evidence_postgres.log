@@ -1,0 +1,73 @@
+=== Real PostgreSQL verification 2026-12-27T14:25:58Z ===
+host: Linux 7.0.0-58-generic x86_64
+/tmp/pgvenv/lib/python3.12/site-packages/platformdirs/api.py:443: RuntimeDirWarning: XDG_RUNTIME_DIR is not set, falling back to /tmp/runtime-0
+  return Path(self.user_runtime_dir)
+python: 3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]
+django: 5.1.15  psycopg: 3.3.11
+pgserver uri: postgresql://postgres:@/postgres?host=/tmp/pgdata_20670
+SELECT version(): PostgreSQL 16.2 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 10.2.1 20210130 (Red Hat 10.2.1-11), 64-bit
+server settings: [('listen_addresses', ''), ('port', '5432'), ('unix_socket_directories', '/tmp/pgdata_20670')]
+POSTGRES_HOST = /tmp/pgdata_20670
+booking connect OK, port: 5432
+$ /tmp/pgvenv/bin/python manage.py migrate --run-syncdb
+Operations to perform:
+  Synchronize unmigrated apps: auth, booking, contenttypes
+  Apply all migrations: (none)
+Synchronizing apps without migrations:
+  Creating tables...
+    Creating table django_content_type
+    Creating table auth_permission
+    Creating table auth_group
+    Creating table auth_user
+    Creating table booking_equipment
+    Creating table booking_reservation
+    Creating table booking_auditlog
+    Running deferred SQL...
+Running migrations:
+  No migrations to apply.
+[exit 0]
+$ psql booking < postgres_exclusion.sql
+exclusion constraint FAILED: extension "btree_gist" is not available
+DETAIL:  Could not open extension control file "/tmp/pgvenv/lib/python3.12/site-packages/pgserver/pginstall/share/postgresql/extension/btree_gist.control": No such file or directory.
+HINT:  The extension must first be installed on the system where PostgreSQL is running.
+$ /tmp/pgvenv/bin/python verifier/verify.py
+PASS create equipment 201
+PASS duplicate equipment code 409
+PASS create reservation pending
+PASS overlapping reservation 409 RESERVATION_CONFLICT
+PASS adjacent half-open slot allowed
+PASS non-admin approve 403
+PASS admin approve
+PASS double approve 409 INVALID_STATE
+PASS non-owner cancel 403
+PASS owner cancel
+PASS cancelled slot rebookable
+PASS end<=start 400
+PASS unknown equipment 404
+PASS concurrent same-slot: exactly one wins
+PASS pagination complete+disjoint
+PASS filter by status
+PASS audit log records lifecycle
+PASS audit admin-only 403
+PASS list latency < 2s
+
+19/19 passed
+[exit 0]
+VERIFIER_EXIT 0
+--- runserver log tail ---
+[27/Dec/2026 14:26:01] "POST /api/equipment HTTP/1.1" 201 61
+[27/Dec/2026 14:26:01] "POST /api/reservations HTTP/1.1" 201 152
+[27/Dec/2026 14:26:01] "POST /api/reservations HTTP/1.1" 409 98
+[27/Dec/2026 14:26:01] "POST /api/reservations HTTP/1.1" 409 98
+[27/Dec/2026 14:26:01] "POST /api/reservations HTTP/1.1" 409 98
+[27/Dec/2026 14:26:01] "POST /api/reservations HTTP/1.1" 409 98
+[27/Dec/2026 14:26:01] "POST /api/reservations HTTP/1.1" 409 98
+[27/Dec/2026 14:26:01] "POST /api/reservations HTTP/1.1" 409 98
+[27/Dec/2026 14:26:01] "POST /api/reservations HTTP/1.1" 409 98
+[27/Dec/2026 14:26:01] "GET /api/reservations?equipment=EQ-1&page=1&page_size=2 HTTP/1.1" 200 359
+[27/Dec/2026 14:26:01] "GET /api/reservations?equipment=EQ-1&page=2&page_size=2 HTTP/1.1" 200 204
+[27/Dec/2026 14:26:01] "GET /api/reservations?status=approved HTTP/1.1" 200 206
+[27/Dec/2026 14:26:01] "GET /api/audit HTTP/1.1" 200 677
+[27/Dec/2026 14:26:01] "GET /api/audit HTTP/1.1" 403 66
+[27/Dec/2026 14:26:01] "GET /api/reservations?page_size=100 HTTP/1.1" 200 669
+runner exit: 0
