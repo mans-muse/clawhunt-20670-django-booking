@@ -4,7 +4,7 @@ SQLite DB, exercises only the public HTTP contract, prints PASS/FAIL per case.
 Usage: python verifier/verify.py [solution|workspace]   (default solution)
 Exit 0 iff every case passes. Set VERIFY_BASE_URL to test a running server
 (e.g. the docker-compose PostgreSQL stack) instead of booting one."""
-import json, os, subprocess, sys, tempfile, threading, time, urllib.request, urllib.error
+import json, os, subprocess, sys, tempfile, threading, time, urllib.request, urllib.error, uuid
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TARGET = sys.argv[1] if len(sys.argv) > 1 else "solution"
 BASE = os.environ.get("VERIFY_BASE_URL", "http://127.0.0.1:18765")
@@ -40,14 +40,18 @@ def main():
     sys.exit(1 if failed else 0)
 def run_cases():
     D = "2030-03-01T"
-    s, _ = call("POST", "/api/equipment", {"code": "EQ-1", "name": "Microscope"}); check("create equipment 201", s == 201, str(s))
-    s, b = call("POST", "/api/equipment", {"code": "EQ-1", "name": "Dup"})
+    # Random suffix per run: safe to re-run against an already-used instance
+    # (VERIFY_BASE_URL) without colliding with data from a previous run.
+    S = "-" + uuid.uuid4().hex[:8]
+    EQ1, EQ2, NOPE = "EQ-1"+S, "EQ-2"+S, "NOPE"+S
+    s, _ = call("POST", "/api/equipment", {"code": EQ1, "name": "Microscope"}); check("create equipment 201", s == 201, str(s))
+    s, b = call("POST", "/api/equipment", {"code": EQ1, "name": "Dup"})
     check("duplicate equipment code 409", s == 409 and b["error"]["code"] == "EQUIPMENT_CODE_TAKEN", f"{s} {b}")
-    s, r1 = call("POST", "/api/reservations", {"equipment_code": "EQ-1", "applicant": "alice", "start": D+"09:00:00Z", "end": D+"10:00:00Z"})
+    s, r1 = call("POST", "/api/reservations", {"equipment_code": EQ1, "applicant": "alice", "start": D+"09:00:00Z", "end": D+"10:00:00Z"})
     check("create reservation pending", s == 201 and r1["status"] == "pending", f"{s} {r1}")
-    s, b = call("POST", "/api/reservations", {"equipment_code": "EQ-1", "applicant": "bob", "start": D+"09:30:00Z", "end": D+"10:30:00Z"})
+    s, b = call("POST", "/api/reservations", {"equipment_code": EQ1, "applicant": "bob", "start": D+"09:30:00Z", "end": D+"10:30:00Z"})
     check("overlapping reservation 409 RESERVATION_CONFLICT", s == 409 and b["error"]["code"] == "RESERVATION_CONFLICT", f"{s} {b}")
-    s, r2 = call("POST", "/api/reservations", {"equipment_code": "EQ-1", "applicant": "bob", "start": D+"10:00:00Z", "end": D+"11:00:00Z"})
+    s, r2 = call("POST", "/api/reservations", {"equipment_code": EQ1, "applicant": "bob", "start": D+"10:00:00Z", "end": D+"11:00:00Z"})
     check("adjacent half-open slot allowed", s == 201, f"{s} {r2}")
     s, _ = call("POST", f"/api/reservations/{r1['id']}/approve", {}, user="mallory", role="user")
     check("non-admin approve 403", s == 403, str(s))
@@ -60,20 +64,20 @@ def run_cases():
     check("non-owner cancel 403", s == 403, str(s))
     s, b = call("POST", f"/api/reservations/{r2['id']}/cancel", {}, user="bob", role="user")
     check("owner cancel", s == 200 and b["status"] == "cancelled", f"{s} {b}")
-    s, r3 = call("POST", "/api/reservations", {"equipment_code": "EQ-1", "applicant": "carol", "start": D+"10:00:00Z", "end": D+"11:00:00Z"})
+    s, r3 = call("POST", "/api/reservations", {"equipment_code": EQ1, "applicant": "carol", "start": D+"10:00:00Z", "end": D+"11:00:00Z"})
     check("cancelled slot rebookable", s == 201, f"{s} {r3}")
-    s, _ = call("POST", "/api/reservations", {"equipment_code": "EQ-1", "applicant": "x", "start": D+"12:00:00Z", "end": D+"12:00:00Z"})
+    s, _ = call("POST", "/api/reservations", {"equipment_code": EQ1, "applicant": "x", "start": D+"12:00:00Z", "end": D+"12:00:00Z"})
     check("end<=start 400", s == 400, str(s))
-    s, _ = call("POST", "/api/reservations", {"equipment_code": "NOPE", "applicant": "x", "start": D+"12:00:00Z", "end": D+"13:00:00Z"})
+    s, _ = call("POST", "/api/reservations", {"equipment_code": NOPE, "applicant": "x", "start": D+"12:00:00Z", "end": D+"13:00:00Z"})
     check("unknown equipment 404", s == 404, str(s))
-    call("POST", "/api/equipment", {"code": "EQ-2", "name": "Centrifuge"})
+    call("POST", "/api/equipment", {"code": EQ2, "name": "Centrifuge"})
     codes = []
-    def race(): codes.append(call("POST", "/api/reservations", {"equipment_code": "EQ-2", "applicant": "racer", "start": D+"09:00:00Z", "end": D+"10:00:00Z"})[0])
+    def race(): codes.append(call("POST", "/api/reservations", {"equipment_code": EQ2, "applicant": "racer", "start": D+"09:00:00Z", "end": D+"10:00:00Z"})[0])
     ts = [threading.Thread(target=race) for _ in range(8)]; [t.start() for t in ts]; [t.join() for t in ts]
     check("concurrent same-slot: exactly one wins", codes.count(201) == 1 and codes.count(409) == 7, str(codes))
     seen, page = [], 1
     while True:
-        s, b = call("GET", f"/api/reservations?equipment=EQ-1&page={page}&page_size=2")
+        s, b = call("GET", f"/api/reservations?equipment={EQ1}&page={page}&page_size=2")
         seen += [i["id"] for i in b["items"]]
         if len(seen) >= b["total"] or not b["items"]: total = b["total"]; break
         page += 1
