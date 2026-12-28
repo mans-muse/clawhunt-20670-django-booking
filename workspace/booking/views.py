@@ -1,5 +1,5 @@
 import json,time
-from datetime import datetime
+from datetime import datetime,date,timezone
 from django.db import transaction,OperationalError,IntegrityError
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -10,8 +10,9 @@ def body(req):
     except Exception: return {}
 def err(code,status,msg): return JsonResponse({"error":{"code":code,"message":msg}},status=status)
 def parse_dt(v):
-    try: return datetime.fromisoformat(str(v).replace("Z","+00:00"))
+    try: dt=datetime.fromisoformat(str(v).replace("Z","+00:00"))
     except Exception: return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)  # naive input treated as UTC
 def ser(r): return {"id":r.id,"equipment_code":r.equipment.code,"applicant":r.applicant,"start":r.start.isoformat(),"end":r.end.isoformat(),"status":r.status}
 @csrf_exempt
 def equipment(req):
@@ -29,7 +30,9 @@ def reservations(req):
         qs=Reservation.objects.select_related("equipment").order_by("start","id")
         if req.GET.get("equipment"): qs=qs.filter(equipment__code=req.GET["equipment"])
         if req.GET.get("status"): qs=qs.filter(status=req.GET["status"])
-        if req.GET.get("date"): qs=qs.filter(start__date=req.GET["date"])
+        if req.GET.get("date"):
+            try: qs=qs.filter(start__date=date.fromisoformat(req.GET["date"]))
+            except ValueError: return err("VALIDATION",400,"date must be YYYY-MM-DD")
         total=qs.count()
         try: page=max(1,int(req.GET.get("page",1))); size=min(100,max(1,int(req.GET.get("page_size",20))))
         except ValueError: return err("VALIDATION",400,"page/page_size must be integers")
