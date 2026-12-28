@@ -34,8 +34,23 @@ PostgreSQL（推荐，与题面栈一致）：
 结果 **19/19 PASS，exit 0**（含 8 线程并发同槽仅一成功，真实 PostgreSQL 行锁）。
 环境：Python 3.12.3、Django 5.1.15、psycopg 3.3.11、PostgreSQL 16.2。
 注：`postgres_exclusion.sql` 的 btree_gist 扩展在 pgserver 精简发行中不可用，
-该可选约束本次未应用（失败原文在 evidence_postgres.log）；docker compose 的
-postgres:16 官方镜像含 contrib，可正常执行。应用层事务+行锁已独立通过并发验收。
+该次未应用（失败原文在 evidence_postgres.log）；已于 2026-12-28 在带 contrib
+的 PostgreSQL 中补跑应用成功，见下节。应用层事务+行锁亦独立通过并发验收。
+
+## PostgreSQL + contrib 实跑验证（2026-12-28，原始输出见 evidence_postgres_contrib.log）
+无 Docker 环境下用 zonky embedded-postgres-binaries-linux-amd64 16.4.0
+（Maven Central，完整 PostgreSQL 16.4 发行含 contrib 扩展，用户空间解压）真跑：
+`initdb` → 建 `booking` 库/用户 → migrate → 原样执行 `postgres_exclusion.sql`
+（`CREATE EXTENSION btree_gist` 1.7 + `no_active_overlap` 排除约束，应用成功）
+→ 直插 SQL 证明约束生效：pending 09:00–10:00 插入成功，重叠 approved
+09:30–10:30 直插被约束拒绝（ExclusionViolation，sqlstate 23P01，
+constraint `no_active_overlap`），相接 10:00–11:00 插入成功
+→ 启动 solution → verifier **19/19 PASS，exit 0**
+（含 8 线程并发同槽仅一成功）。
+复现：`PG_HOME=<解压目录> python run_postgres_contrib_verify.py`。
+环境：Python 3.12.3、Django 5.1.15、psycopg 3.3.11、PostgreSQL 16.4、
+btree_gist 1.7。docker compose 的 postgres:16 官方镜像同样含 contrib，
+可正常执行该 SQL。
 
 ## 环境
 Python 3.12、Django 5.1（requirements 锁定 >=5.0,<5.2）、PostgreSQL 16

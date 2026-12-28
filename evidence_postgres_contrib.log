@@ -1,0 +1,129 @@
+=== Real PostgreSQL + contrib (btree_gist) verification 2026-12-28T00:08:50Z ===
+host: Linux 7.0.0-58-generic x86_64
+postgres binaries: zonky embedded-postgres-binaries-linux-amd64 16.4.0 (Maven Central io.zonky.test.postgres), extracted to /tmp/pg16, no Docker
+jar sha256: 14a5cf546aee7d327a2f5b46be6c571f2f724a2b485c270d46f3e44a1ac3df18
+$ /tmp/pgvenv2/bin/python run_postgres_contrib_verify.py
+python: 3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]
+django: 5.1.15  psycopg: 3.3.11
+$ /tmp/pg16/bin/postgres --version
+postgres (PostgreSQL) 16.4
+[exit 0]
+btree_gist files: True True
+$ runuser -u nobody -- /tmp/pg16/bin/initdb -D /tmp/pgdata_contrib -U postgres --auth=trust -E UTF8
+The files belonging to this database system will be owned by user "nobody".
+This user must also own the server process.
+
+The database cluster will be initialized with this locale configuration:
+  provider:    libc
+  LC_COLLATE:  C
+  LC_CTYPE:    C.UTF-8
+  LC_MESSAGES: C
+  LC_MONETARY: C
+  LC_NUMERIC:  C
+  LC_TIME:     C
+The default text search configuration will be set to "english".
+
+Data page checksums are disabled.
+
+fixing permissions on existing directory /tmp/pgdata_contrib ... ok
+creating subdirectories ... ok
+selecting dynamic shared memory implementation ... posix
+selecting default max_connections ... 100
+selecting default shared_buffers ... 128MB
+selecting default time zone ... Etc/UTC
+creating configuration files ... ok
+running bootstrap script ... ok
+performing post-bootstrap initialization ... ok
+syncing data to disk ... ok
+
+Success. You can now start the database server using:
+
+    /tmp/pg16/bin/pg_ctl -D /tmp/pgdata_contrib -l logfile start
+
+[exit 0]
+$ runuser -u nobody -- /tmp/pg16/bin/pg_ctl -D /tmp/pgdata_contrib -l /tmp/pgsock_contrib/postgres.log -o -k /tmp/pgsock_contrib -p 55432 -c listen_addresses='' -w start
+waiting for server to start.... done
+server started
+[exit 0]
+SELECT version(): PostgreSQL 16.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit
+available btree_gist: [('btree_gist', '1.7')]
+created role/database: booking
+$ /tmp/pgvenv2/bin/python manage.py migrate --run-syncdb
+Operations to perform:
+  Synchronize unmigrated apps: auth, booking, contenttypes
+  Apply all migrations: (none)
+Synchronizing apps without migrations:
+  Creating tables...
+    Creating table django_content_type
+    Creating table auth_permission
+    Creating table auth_group
+    Creating table auth_user
+    Creating table booking_equipment
+    Creating table booking_reservation
+    Creating table booking_auditlog
+    Running deferred SQL...
+Running migrations:
+  No migrations to apply.
+[exit 0]
+$ apply postgres_exclusion.sql verbatim:
+-- Optional hard guarantee on PostgreSQL (run once after tables exist):
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+ALTER TABLE booking_reservation ADD CONSTRAINT no_active_overlap
+  EXCLUDE USING gist (equipment_id WITH =, tstzrange(start,"end") WITH &&)
+  WHERE (status IN ('pending','approved'));
+
+exclusion constraint applied OK
+pg_extension: [('btree_gist', '1.7')]
+pg_constraint: [('no_active_overlap', 'EXCLUDE USING gist (equipment_id WITH =, tstzrange(start, "end") WITH &&) WHERE (((status)::text = ANY ((ARRAY[\'pending\'::character varying, \'approved\'::character varying])::text[])))')]
+direct INSERT pending 09:00-10:00 OK
+direct overlapping INSERT rejected by constraint:
+  ExclusionViolation conflicting key value violates exclusion constraint "no_active_overlap"
+  sqlstate: 23P01 constraint: no_active_overlap
+direct INSERT adjacent 10:00-11:00 OK (half-open range)
+proof rows cleaned up
+$ /tmp/pgvenv2/bin/python verifier/verify.py
+PASS create equipment 201
+PASS duplicate equipment code 409
+PASS create reservation pending
+PASS overlapping reservation 409 RESERVATION_CONFLICT
+PASS adjacent half-open slot allowed
+PASS non-admin approve 403
+PASS admin approve
+PASS double approve 409 INVALID_STATE
+PASS non-owner cancel 403
+PASS owner cancel
+PASS cancelled slot rebookable
+PASS end<=start 400
+PASS unknown equipment 404
+PASS concurrent same-slot: exactly one wins
+PASS pagination complete+disjoint
+PASS filter by status
+PASS audit log records lifecycle
+PASS audit admin-only 403
+PASS list latency < 2s
+
+19/19 passed
+[exit 0]
+VERIFIER_EXIT 0
+--- runserver log tail ---
+[28/Dec/2026 00:08:53] "POST /api/equipment HTTP/1.1" 201 61
+[28/Dec/2026 00:08:53] "POST /api/reservations HTTP/1.1" 201 152
+[28/Dec/2026 00:08:53] "POST /api/reservations HTTP/1.1" 409 98
+[28/Dec/2026 00:08:53] "POST /api/reservations HTTP/1.1" 409 98
+[28/Dec/2026 00:08:53] "POST /api/reservations HTTP/1.1" 409 98
+[28/Dec/2026 00:08:53] "POST /api/reservations HTTP/1.1" 409 98
+[28/Dec/2026 00:08:53] "POST /api/reservations HTTP/1.1" 409 98
+[28/Dec/2026 00:08:53] "POST /api/reservations HTTP/1.1" 409 98
+[28/Dec/2026 00:08:53] "POST /api/reservations HTTP/1.1" 409 98
+[28/Dec/2026 00:08:53] "GET /api/reservations?equipment=EQ-1&page=1&page_size=2 HTTP/1.1" 200 359
+[28/Dec/2026 00:08:53] "GET /api/reservations?equipment=EQ-1&page=2&page_size=2 HTTP/1.1" 200 204
+[28/Dec/2026 00:08:53] "GET /api/reservations?status=approved HTTP/1.1" 200 206
+[28/Dec/2026 00:08:53] "GET /api/audit HTTP/1.1" 200 677
+[28/Dec/2026 00:08:53] "GET /api/audit HTTP/1.1" 403 66
+[28/Dec/2026 00:08:53] "GET /api/reservations?page_size=100 HTTP/1.1" 200 669
+$ runuser -u nobody -- /tmp/pg16/bin/pg_ctl -D /tmp/pgdata_contrib -m fast -w stop
+waiting for server to shut down.... done
+server stopped
+[exit 0]
+ALL_OK
+runner exit: 0
