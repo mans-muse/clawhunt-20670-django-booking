@@ -4,8 +4,11 @@
 （同布局可 diff），`verifier/verify.py` 黑盒验收（只走公开 HTTP 契约，不读实现）。
 
 ## 启动
-PostgreSQL（推荐，与题面栈一致）：
-    docker compose up        # postgres:16 + solution，http://127.0.0.1:8000
+PostgreSQL（与题面栈一致）：`docker-compose.yml` 已提供（postgres:16 +
+solution），有 Docker 的环境可 `docker compose up` 后访问
+http://127.0.0.1:8000。注：本交付的实跑证据不是在 Docker 里取得的
+（作者环境无 Docker），而是在等价的 PostgreSQL 16.4（含 contrib）环境
+真跑，见下方两节与 evidence_postgres*.log。
 无 Docker 时本地 SQLite 兜底（同一代码，`POSTGRES_HOST` 未设即走 SQLite）：
     pip install -r requirements.txt
     cd solution && python manage.py migrate --run-syncdb && python manage.py runserver
@@ -15,8 +18,12 @@ PostgreSQL（推荐，与题面栈一致）：
 ## 验收
     python verifier/verify.py solution    # 期望 19/19 PASS，exit 0
     python verifier/verify.py workspace   # 期望多项 FAIL，exit 1（缺陷稳定复现）
-对 docker-compose 的 Postgres 实例验收：
+对已运行的实例验收（如 docker-compose 的 Postgres 栈）：
     VERIFY_BASE_URL=http://127.0.0.1:8000 python verifier/verify.py
+verifier 每轮用随机后缀设备码，可对同一已运行实例重复跑，不会因上一轮
+遗留数据误判（已实测同一实例连跑两次均 19/19 PASS，见 evidence.log）。
+边界：`date` 参数非 YYYY-MM-DD 返回 400；无时区的时间按 UTC 处理，
+与带时区时间混用不报错。
 覆盖：功能（建设备/预约/审批/取消/筛选/审计）、回归（相接时段、取消后重订）、
 边界与权限（400/404/403/409、状态机）、并发（8 线程同槽仅一成功）、分页完整
 不重不漏、列表延迟 <2s。任一 FAIL 整体不通过并打印断言明细。
@@ -49,8 +56,8 @@ constraint `no_active_overlap`），相接 10:00–11:00 插入成功
 （含 8 线程并发同槽仅一成功）。
 复现：`PG_HOME=<解压目录> python run_postgres_contrib_verify.py`。
 环境：Python 3.12.3、Django 5.1.15、psycopg 3.3.11、PostgreSQL 16.4、
-btree_gist 1.7。docker compose 的 postgres:16 官方镜像同样含 contrib，
-可正常执行该 SQL。
+btree_gist 1.7。docker-compose.yml 用的 postgres:16 官方镜像同样含 contrib，
+可正常执行该 SQL（compose 本身未在作者环境实跑，见上）。
 
 ## 环境
 Python 3.12、Django 5.1（requirements 锁定 >=5.0,<5.2）、PostgreSQL 16

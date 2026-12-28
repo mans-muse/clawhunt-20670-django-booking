@@ -1,3 +1,8 @@
+# evidence.log — verifier 三样本 + 同实例重复跑（SQLite 本地兜底路径）
+# date: 2026-12-28T00:19:12+00:00
+# env: Python 3.12.3, Django 5.1.15, psycopg 3.3.11, Linux 7.0.0-58-generic x86_64
+# PostgreSQL 实跑证据见 evidence_postgres.log / evidence_postgres_contrib.log
+
 $ python verifier/verify.py solution
 PASS create equipment 201
 PASS duplicate equipment code 409
@@ -45,3 +50,53 @@ PASS list latency < 2s
 
 11/19 passed; FAILED: ['adjacent half-open slot allowed', 'non-admin approve 403', 'admin approve', 'non-owner cancel 403', 'owner cancel', 'cancelled slot rebookable', 'pagination complete+disjoint', 'audit log records lifecycle']
 exit:1
+
+# 同一已运行实例连跑两次（verifier 随机后缀设备码，幂等）
+$ (cd solution && python manage.py migrate --run-syncdb && python manage.py runserver 127.0.0.1:18765 --noreload &)
+$ VERIFY_BASE_URL=http://127.0.0.1:18765 python verifier/verify.py   # 第 1 次
+PASS create equipment 201
+PASS duplicate equipment code 409
+PASS create reservation pending
+PASS overlapping reservation 409 RESERVATION_CONFLICT
+PASS adjacent half-open slot allowed
+PASS non-admin approve 403
+PASS admin approve
+PASS double approve 409 INVALID_STATE
+PASS non-owner cancel 403
+PASS owner cancel
+PASS cancelled slot rebookable
+PASS end<=start 400
+PASS unknown equipment 404
+PASS concurrent same-slot: exactly one wins
+PASS pagination complete+disjoint
+PASS filter by status
+PASS audit log records lifecycle
+PASS audit admin-only 403
+PASS list latency < 2s
+
+19/19 passed
+exit:0
+$ VERIFY_BASE_URL=http://127.0.0.1:18765 python verifier/verify.py   # 第 2 次，同一实例
+PASS create equipment 201
+PASS duplicate equipment code 409
+PASS create reservation pending
+PASS overlapping reservation 409 RESERVATION_CONFLICT
+PASS adjacent half-open slot allowed
+PASS non-admin approve 403
+PASS admin approve
+PASS double approve 409 INVALID_STATE
+PASS non-owner cancel 403
+PASS owner cancel
+PASS cancelled slot rebookable
+PASS end<=start 400
+PASS unknown equipment 404
+PASS concurrent same-slot: exactly one wins
+PASS pagination complete+disjoint
+PASS filter by status
+PASS audit log records lifecycle
+PASS audit admin-only 403
+PASS list latency < 2s
+
+19/19 passed
+exit:0
+# server stopped
